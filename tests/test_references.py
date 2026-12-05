@@ -353,6 +353,20 @@ def test_gbm_initial_value_and_deterministic_limit():
                                [3 * math.e, 3 * math.e])
 
 
+def test_gbm_extreme_exponents_and_large_sigma():
+    # 1e300 * exp(-800) computed independently at 50-digit precision
+    val = R.geometric_brownian_motion(800, 0.0, x0=1e300, mu=-1.0, sigma=0.0)
+    np.testing.assert_allclose(val, 3.667874584177687e-48, rtol=1e-12, atol=0.0)
+
+    # Large sigma^2 overflows NumPy float64 cleanly instead of raising Python OverflowError
+    out = R.geometric_brownian_motion(1.0, 0.0, x0=1.0, mu=0.0, sigma=1e160)
+    assert out == 0.0
+
+    # Symmetric extreme positive exponent with tiny x0: 1e-300 * exp(800)
+    up = R.geometric_brownian_motion(1.0, 0.0, x0=1e-300, mu=800.0, sigma=0.0)
+    np.testing.assert_allclose(up, 2.7263745721125664e47, rtol=1e-12, atol=0.0)
+
+
 @pytest.mark.parametrize("theta", [0.0, 1e-18, 1.8])
 def test_ou_one_step_moments_with_standard_real_brownian_noise(theta):
     """One unit-variance Brownian driver, with no spatial or Fourier scaling."""

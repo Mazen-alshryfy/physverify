@@ -74,7 +74,12 @@ def geometric_brownian_motion(t, w, x0: float = 1.0, mu: float = 0.0, sigma: flo
     w is W(t), one Brownian value per path, with W(0) = 0.
     See Kloeden and Platen, Numerical Solution of Stochastic Differential Equations (1992).
     """
-    return x0 * np.exp((mu - 0.5 * sigma**2) * t + sigma * np.asarray(w))
+    sig = np.float64(sigma)
+    w_arr = np.asarray(w, dtype=float)
+    with np.errstate(over="ignore", under="ignore", invalid="ignore"):
+        z = (mu - 0.5 * (sig * sig)) * np.asarray(t, dtype=float) + sig * w_arr
+    mx, ex = np.frexp(np.asarray(x0, dtype=float))
+    return _ldexp_exp(mx, ex, z)
 
 
 def ornstein_uhlenbeck_law(x0, theta: float, sigma: float, t):
