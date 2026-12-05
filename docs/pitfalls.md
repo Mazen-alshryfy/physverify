@@ -20,6 +20,20 @@ Output:
 --8<-- "docs/examples/output/trajectory_pitfall.txt"
 ```
 
+## Staggered leapfrog velocities
+
+A leapfrog integrator stores velocities at half steps (`v(t - h/2)` or `v(t + h/2)`). Comparing them against the exact velocity at whole steps `t` measures an `O(h)` time-offset error and reports order 1 for a second-order integrator. Evaluate the reference at `t + h/2` (or `t - h/2`), or apply a half-kick synchronisation before comparing:
+
+```python
+--8<-- "docs/examples/leapfrog_sync.py"
+```
+
+Output:
+
+```text
+--8<-- "docs/examples/output/leapfrog_sync.txt"
+```
+
 ## Comparing at a whole number of periods
 
 At a whole period, phase errors of an oscillator can cancel, and a method can look more accurate than it is: a symplectic Euler method showed order 2 there in a real study. The last line above is a note, not a failure: compare at a time that is not a multiple of the period too.
