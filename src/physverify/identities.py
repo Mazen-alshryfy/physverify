@@ -180,6 +180,17 @@ def _is_roundoff_dominated(
     return True, summary_floor
 
 
+def _stencil_coincides(x_val: float, step: float) -> bool:
+    """True when any point of the Richardson finite-difference stencil rounds onto `x_val`."""
+    half = step / 2.0
+    return (
+        (x_val + step == x_val)
+        or (x_val - step == x_val)
+        or (x_val + half == x_val)
+        or (x_val - half == x_val)
+    )
+
+
 def _diagnose_derivative_mismatch(
     f: Callable, x, got, ref0, *, order: int, h: float | None, rtol: float, atol: float
 ) -> tuple[str, str]:
@@ -196,7 +207,21 @@ def _diagnose_derivative_mismatch(
 
     x_val = float(x)
     h0 = float(h) if h else _default_fd_step(x_val, order)
-    steps = (h0, h0 / 2, h0 / 4, h0 / 8)
+    if _stencil_coincides(x_val, h0):
+        return (
+            INCONCLUSIVE,
+            f"step h = {h0:.2g} is too small for x = {x_val:.3g} (stencil points coincide with x); "
+            "try a larger h",
+        )
+
+    steps = tuple(s for s in (h0, h0 / 2, h0 / 4, h0 / 8) if not _stencil_coincides(x_val, s))
+    if len(steps) < 2:
+        return (
+            INCONCLUSIVE,
+            f"step h = {h0:.2g} is too small for x = {x_val:.3g} (stencil points coincide with x); "
+            "try a larger h",
+        )
+
     refs = [ref0] + [fd_derivative(f, x_val, h=s, order=order) for s in steps[1:]]
     probes = [_worst(got, r, rtol, atol) for r in refs]
     excesses = [p[0] for p in probes]
@@ -210,6 +235,27 @@ def _diagnose_derivative_mismatch(
             f"step-size check at h = [{step_str}] gave |difference| = [{err_str}]; "
             "cannot tell whether the derivative is wrong or limited by the finite difference",
         )
+
+    roundoff_floor = _fd_roundoff_floor(f, x_val, h0, order)
+    b_arrays = np.broadcast_arrays(got_arr, roundoff_floor, *(as_numbers(r) for r in refs))
+    g_b, floor_b, r_bs = b_arrays[0], b_arrays[1], b_arrays[2:]
+    if g_b.size > 0:
+        comp_errs_stack = np.stack([np.abs(g_b - rk) for rk in r_bs], axis=0)
+        comp_tols_stack = atol + rtol * np.stack([np.abs(rk) for rk in r_bs], axis=0)
+        failing_every_step = np.all(np.isfinite(comp_errs_stack) & (comp_errs_stack > comp_tols_stack), axis=0)
+        c_min = np.min(comp_errs_stack, axis=0)
+        c_max = np.max(comp_errs_stack, axis=0)
+        steady = failing_every_step & (c_min > 0) & (c_max <= 1.25 * c_min)
+        resolved = steady & np.isfinite(floor_b) & (comp_errs_stack[0] > 10.0 * floor_b)
+        if np.any(resolved):
+            idx = np.unravel_index(int(np.argmax(np.where(resolved, comp_errs_stack[0], -1.0))), g_b.shape)
+            comp_str = ", ".join(f"{float(comp_errs_stack[s][idx]):.3g}" for s in range(len(steps)))
+            at = f" at index {tuple(int(k) for k in idx)}" if g_b.shape else ""
+            return (
+                FAIL,
+                f"step-size check at h = [{step_str}] gave |difference| = [{comp_str}]{at} "
+                "(stays steady as h shrinks); points to a wrong derivative",
+            )
 
     min_err, max_err = min(errs), max(errs)
     if any(ex <= 0 for ex in excesses):
@@ -228,7 +274,6 @@ def _diagnose_derivative_mismatch(
             "difference (noisy or non-smooth function) rather than a wrong derivative",
         )
     if min_err > 0 and max_err <= 1.25 * min_err:
-        roundoff_floor = _fd_roundoff_floor(f, x_val, h0, order)
         dominated, floor_summary = _is_roundoff_dominated(
             got, ref0, roundoff_floor, rtol=rtol, atol=atol
         )

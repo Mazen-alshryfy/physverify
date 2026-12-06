@@ -234,6 +234,23 @@ def test_check_derivative_float32_roundoff_is_inconclusive():
     assert "wrong derivative" not in res.message
 
 
+def test_check_derivative_tracks_each_component_independently():
+    # Component 0 crosses a kink so its error shrinks with h, while component 1 has a steady mismatch of 1.
+    f = lambda x: np.array([100.0 * max(0.0, x - 0.04), x])  # noqa: E731
+    df = lambda x: np.array([0.0, 2.0])  # noqa: E731
+    res = check_derivative(f, df, [0.0], h=0.1)
+    assert res.status == FAIL
+    assert "wrong derivative" in res.message
+
+
+def test_check_derivative_reports_inconclusive_when_stencil_points_coincide():
+    # At x = 1e20 with h = 1, x + h rounds back to x so the stencil cannot resolve f.
+    res = check_derivative(lambda x: x - 1e20, lambda x: 1.0, [1e20], h=1.0)
+    assert res.status == INCONCLUSIVE
+    assert "too small for x" in res.message
+    assert "wrong derivative" not in res.message
+
+
 
 def test_margules_activity_derivative():
     # binary symmetric Margules, GE/RT = A x1 x2: ln g1 = A x2^2. d g1/d n1 at n = 1 is -2 A x2^2 g1 (exact)
